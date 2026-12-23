@@ -1,0 +1,8 @@
+{
+  "appId": "com.captioncraft.studio",
+  "appName": "CaptionCraft",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}

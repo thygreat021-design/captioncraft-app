@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CaptionCraft</string>
+    <string name="title_activity_main">CaptionCraft</string>
+    <string name="package_name">com.captioncraft.studio</string>
+    <string name="custom_url_scheme">com.captioncraft.studio</string>
+</resources>
