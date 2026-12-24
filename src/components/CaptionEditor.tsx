@@ -96,7 +96,7 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col lg:h-full lg:min-h-0">
       {/* Top Generator Source Tabs */}
       <div className="p-3 border-b border-zinc-800/80 space-y-3 shrink-0">
         <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-zinc-900 border border-zinc-800/80 text-[11px] font-medium">
@@ -366,7 +366,7 @@ export const CaptionEditor: React.FC<CaptionEditorProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2">
+      <div className="lg:flex-1 lg:overflow-y-auto lg:touch-scroll-y p-3 space-y-2 pb-8 lg:pb-3">
         {segments.length === 0 ? (
           <div className="text-center py-10 px-4 text-xs text-zinc-500">
             No captions yet. Upload a video and click <strong>Auto-Transcribe</strong>, paste a

@@ -9,12 +9,17 @@ if (env.backends?.onnx?.wasm && !self.crossOriginIsolated) {
   env.backends.onnx.wasm.numThreads = 1;
 }
 
-interface TranscribeRequest {
-  type: 'transcribe';
-  audio: Float32Array;
-  modelId: string;
-  language?: string;
-}
+type WorkerRequest =
+  | {
+      type: 'preload';
+      modelId: string;
+    }
+  | {
+      type: 'transcribe';
+      audio: Float32Array;
+      modelId: string;
+      language?: string;
+    };
 
 interface RawChunk {
   text: string;
@@ -181,14 +186,18 @@ function buildNaturalWindows(audio: Float32Array): Array<{ startSec: number; end
 
   while (cursorSec < totalSec - 0.1) {
     const remaining = totalSec - cursorSec;
-    if (remaining <= 15) {
+    const isFirst = windows.length === 0;
+    const maxSingle = isFirst ? 8 : 15;
+    if (remaining <= maxSingle) {
       windows.push({ startSec: cursorSec, endSec: totalSec });
       break;
     }
 
-    // Search for the quietest 50ms frame between +8s and +14s
-    const minFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + 8) * sr) / frameSize));
-    const maxFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + 14) * sr) / frameSize));
+    // First window is shorter (4-7s) so initial captions appear much faster on screen
+    const searchMin = isFirst ? 4 : 8;
+    const searchMax = isFirst ? 7 : 14;
+    const minFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + searchMin) * sr) / frameSize));
+    const maxFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + searchMax) * sr) / frameSize));
 
     let bestFrame = maxFrame;
     let lowestRms = Infinity;
@@ -213,9 +222,9 @@ function buildNaturalWindows(audio: Float32Array): Array<{ startSec: number; end
   return windows;
 }
 
-self.onmessage = async (event: MessageEvent<TranscribeRequest>) => {
-  const { type, audio, modelId, language } = event.data;
-  if (type !== 'transcribe') return;
+self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+  const { type, modelId } = event.data;
+  if (type !== 'transcribe' && type !== 'preload') return;
 
   try {
     let device = await detectDevice();
@@ -283,6 +292,19 @@ self.onmessage = async (event: MessageEvent<TranscribeRequest>) => {
       }
       cachedModelKey = modelKey;
     }
+
+    if (type === 'preload') {
+      self.postMessage({
+        type: 'status',
+        status: 'idle',
+        progress: 100,
+        backend: device,
+        message: `AI ready (${device.toUpperCase()})`,
+      });
+      return;
+    }
+
+    const { audio, language } = event.data;
 
     self.postMessage({
       type: 'status',

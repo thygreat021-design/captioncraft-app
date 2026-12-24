@@ -18,7 +18,7 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
 }) => {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-2.5">
+      <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 lg:gap-2.5">
         {CAPTION_TEMPLATES.map((tpl) => {
           const isSelected = currentStyle.templateId === tpl.id;
           const s = tpl.style;

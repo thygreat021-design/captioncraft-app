@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Palette, Sliders } from 'lucide-react';
+import { MessageSquareText, Palette, Sliders } from 'lucide-react';
 import { CaptionEditor } from './components/CaptionEditor';
 import { ExportModal } from './components/ExportModal';
 import { HeaderBar } from './components/HeaderBar';
@@ -48,6 +48,7 @@ export function App() {
   const [style, setStyle] = useState<CaptionStyle>(() => ({ ...CAPTION_TEMPLATES[0].style }));
   const [customPresets, setCustomPresets] = useState<CustomPreset[]>(loadSavedPresets);
   const [rightTab, setRightTab] = useState<'templates' | 'customize'>('templates');
+  const [mobileTab, setMobileTab] = useState<'captions' | 'templates' | 'customize'>('captions');
   const [isExportOpen, setIsExportOpen] = useState(false);
 
   const [transcriptionProgress, setTranscriptionProgress] = useState<TranscriptionProgress>({
@@ -106,6 +107,21 @@ export function App() {
       const url = URL.createObjectURL(file);
       setNewVideoUrl(url, file.name, file);
       setWords([]);
+      // Silently pre-warm the Whisper worker while the user reviews their clip
+      if (!workerRef.current) {
+        try {
+          workerRef.current = new Worker(
+            new URL('./workers/whisperWorker.ts', import.meta.url),
+            { type: 'module' }
+          );
+          workerRef.current.postMessage({
+            type: 'preload',
+            modelId: 'onnx-community/whisper-tiny.en',
+          });
+        } catch {
+          // Ignore preload failures; user can still trigger transcribe normally
+        }
+      }
     },
     [setNewVideoUrl]
   );
@@ -332,7 +348,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="min-h-screen lg:h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-y-auto lg:overflow-hidden">
+    <div className="min-h-[100dvh] lg:h-screen w-full flex flex-col bg-zinc-950 text-zinc-100 lg:overflow-hidden">
       <HeaderBar
         videoName={videoName}
         isDemoLoading={isDemoLoading}
@@ -342,9 +358,121 @@ export function App() {
         hasCaptions={segments.length > 0}
       />
 
-      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[340px_1fr_320px] lg:overflow-hidden">
+      {/* Mobile CapCut-style Layout (< lg): pinned video + swipeable tabs + single smooth scroll */}
+      <div className="flex flex-col flex-1 min-h-0 lg:hidden">
+        <div className="bg-zinc-950 border-b border-zinc-800/80 shrink-0">
+          <VideoStage
+            videoUrl={videoUrl}
+            segments={segments}
+            style={style}
+            aspectRatio={aspectRatio}
+            fitMode={fitMode}
+            currentTime={currentTime}
+            duration={videoDuration}
+            isPlaying={isPlaying}
+            isTapSyncing={isTapSyncing}
+            onAspectRatioChange={setAspectRatio}
+            onFitModeChange={setFitMode}
+            onVideoElementReady={handleVideoElementReady}
+            onTimeUpdate={setCurrentTime}
+            onDurationChange={setVideoDuration}
+            onPlayStateChange={setIsPlaying}
+            onUploadFile={handleUploadVideo}
+            onLoadDemo={handleLoadDemo}
+          />
+        </div>
+
+        {/* Sticky Mobile Tab Bar */}
+        <nav className="sticky top-[3.5rem] z-20 bg-zinc-950/95 backdrop-blur border-b border-zinc-800/80 px-3 py-2 shrink-0 touch-scroll-x no-scrollbar">
+          <div className="grid grid-cols-3 gap-1.5 min-w-full">
+            <button
+              type="button"
+              onClick={() => setMobileTab('captions')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
+                mobileTab === 'captions'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'bg-zinc-900 text-zinc-400 border border-zinc-800/80'
+              }`}
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              Captions
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('templates')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
+                mobileTab === 'templates'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'bg-zinc-900 text-zinc-400 border border-zinc-800/80'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              Templates
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('customize')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition ${
+                mobileTab === 'customize'
+                  ? 'bg-violet-600 text-white shadow-sm'
+                  : 'bg-zinc-900 text-zinc-400 border border-zinc-800/80'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              Customize
+            </button>
+          </div>
+        </nav>
+
+        {/* Smooth full-width vertical scroll area for active mobile tab */}
+        <div className="flex-1 bg-zinc-950/80 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+          {mobileTab === 'captions' && (
+            <CaptionEditor
+              hasVideoFile={Boolean(videoFile)}
+              videoDuration={videoDuration}
+              currentTime={currentTime}
+              words={words}
+              segments={segments}
+              transcriptionProgress={transcriptionProgress}
+              isTapSyncing={isTapSyncing}
+              tapSyncIndex={tapSyncIndex}
+              tapSyncWords={tapSyncWords}
+              onStartWhisper={handleStartWhisper}
+              onReplaceWords={setWords}
+              onUpdateWord={handleUpdateWord}
+              onDeleteWord={handleDeleteWord}
+              onShiftTiming={handleShiftTiming}
+              onSeek={handleSeek}
+              onStartTapSync={handleStartTapSync}
+              onStopTapSync={handleStopTapSync}
+            />
+          )}
+          {mobileTab === 'templates' && (
+            <div className="p-3">
+              <TemplateGallery
+                currentStyle={style}
+                customPresets={customPresets}
+                onSelectTemplate={setStyle}
+                onDeleteCustomPreset={handleDeleteCustomPreset}
+              />
+            </div>
+          )}
+          {mobileTab === 'customize' && (
+            <div className="p-3 pb-10">
+              <StyleCustomizer
+                style={style}
+                onChange={setStyle}
+                onSavePreset={handleSavePreset}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Desktop 3-Column Studio (lg+) */}
+      <main className="hidden lg:grid flex-1 min-h-0 lg:grid-cols-[340px_1fr_320px] lg:overflow-hidden">
         {/* Left: Generator & Timeline */}
-        <aside className="border-b lg:border-b-0 lg:border-r border-zinc-800/80 bg-zinc-950/80 min-h-[340px] lg:min-h-0 flex flex-col overflow-hidden order-2 lg:order-1">
+        <aside className="border-r border-zinc-800/80 bg-zinc-950/80 min-h-0 flex flex-col overflow-hidden">
           <CaptionEditor
             hasVideoFile={Boolean(videoFile)}
             videoDuration={videoDuration}
@@ -367,7 +495,7 @@ export function App() {
         </aside>
 
         {/* Center: Live Canvas Video Stage */}
-        <section className="min-h-[420px] lg:min-h-0 flex flex-col overflow-hidden order-1 lg:order-2">
+        <section className="min-h-0 flex flex-col overflow-hidden">
           <VideoStage
             videoUrl={videoUrl}
             segments={segments}
@@ -390,7 +518,7 @@ export function App() {
         </section>
 
         {/* Right: Templates & Customizer */}
-        <aside className="border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-zinc-950/80 min-h-[340px] lg:min-h-0 flex flex-col overflow-hidden order-3">
+        <aside className="border-l border-zinc-800/80 bg-zinc-950/80 min-h-0 flex flex-col overflow-hidden">
           <div className="p-3 border-b border-zinc-800/80 shrink-0">
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-zinc-900 border border-zinc-800/80 text-xs font-medium">
               <button

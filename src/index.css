@@ -8,11 +8,48 @@
     scrollbar-color: #3f3f46 transparent;
   }
 
+  html,
   body {
-    overflow: hidden;
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
     background-color: #09090b;
     color: #f4f4f5;
   }
+
+  @media (min-width: 1024px) {
+    html,
+    body {
+      overflow: hidden;
+    }
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.touch-scroll-x {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+
+.touch-scroll-y {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
 }
 
 /* Custom range slider styling */
@@ -21,10 +58,11 @@ input[type='range'] {
   appearance: none;
   background: transparent;
   cursor: pointer;
+  touch-action: pan-x;
 }
 
 input[type='range']::-webkit-slider-runnable-track {
-  height: 5px;
+  height: 6px;
   border-radius: 9999px;
   background: #27272a;
 }
@@ -32,16 +70,28 @@ input[type='range']::-webkit-slider-runnable-track {
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -4.5px;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
   border-radius: 9999px;
   background: #a78bfa;
   border: 2px solid #09090b;
-  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.4);
+  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45);
   transition: transform 0.12s ease;
 }
 
 input[type='range']::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
+  transform: scale(1.12);
+}
+
+@media (min-width: 1024px) {
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 5px;
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -4.5px;
+  }
 }

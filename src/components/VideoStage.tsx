@@ -161,15 +161,15 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
     >
-      {/* Top Toolbar */}
-      <div className="px-4 py-2.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[11px]">
+      {/* Top Toolbar (horizontally swipeable on mobile) */}
+      <div className="px-3 sm:px-4 py-2 border-b border-zinc-800/80 flex items-center justify-between gap-2 shrink-0 touch-scroll-x no-scrollbar">
+        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded-lg p-0.5 text-[11px] shrink-0">
           {ASPECT_OPTIONS.map((ar) => (
             <button
               key={ar}
               type="button"
               onClick={() => onAspectRatioChange(ar)}
-              className={`px-2.5 py-1 rounded-md font-medium capitalize transition ${
+              className={`px-2.5 py-1 rounded-md font-medium capitalize transition whitespace-nowrap ${
                 aspectRatio === ar
                   ? 'bg-zinc-800 text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -180,13 +180,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px]">
+        <div className="flex items-center gap-1.5 text-[11px] shrink-0">
           <button
             type="button"
             onClick={() =>
               onFitModeChange(fitMode === 'cover' ? 'contain-blur' : 'cover')
             }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-zinc-700 transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-zinc-700 transition whitespace-nowrap"
             title="Switch between full crop or blurred backdrop"
           >
             <Maximize2 className="w-3 h-3 text-violet-400" />
@@ -196,7 +196,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           <button
             type="button"
             onClick={() => setShowSafeZones((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition whitespace-nowrap ${
               showSafeZones
                 ? 'bg-violet-500/15 border-violet-500/60 text-violet-200'
                 : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200'
@@ -210,7 +210,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* Main Canvas Stage */}
-      <div className="flex-1 min-h-0 flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="flex-1 min-h-[210px] lg:min-h-0 flex items-center justify-center p-2.5 sm:p-4 relative overflow-hidden">
         {isDragging && (
           <div className="absolute inset-3 z-30 rounded-2xl border-2 border-dashed border-violet-500 bg-violet-950/50 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-violet-200">
             <UploadCloud className="w-10 h-10" />
@@ -269,7 +269,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               <canvas
                 ref={canvasRef}
                 onClick={togglePlay}
-                className="max-h-[calc(100vh-14rem)] max-w-full w-auto h-auto object-contain cursor-pointer block"
+                className="max-h-[34vh] lg:max-h-[calc(100vh-14rem)] max-w-full w-auto h-auto object-contain cursor-pointer block"
               />
 
               {showSafeZones && (
