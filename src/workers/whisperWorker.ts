@@ -4,9 +4,12 @@ import { pipeline, env } from '@huggingface/transformers';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-// Avoid SharedArrayBuffer errors on static hosts without COOP/COEP headers
-if (env.backends?.onnx?.wasm && !self.crossOriginIsolated) {
-  env.backends.onnx.wasm.numThreads = 1;
+// Avoid SharedArrayBuffer / proxy double-buffering crashes on static hosts & Android WebView
+if (env.backends?.onnx?.wasm) {
+  if (!self.crossOriginIsolated) {
+    env.backends.onnx.wasm.numThreads = 1;
+  }
+  env.backends.onnx.wasm.proxy = false;
 }
 
 type WorkerRequest =
@@ -31,6 +34,11 @@ let cachedPipeline: any = null;
 let cachedModelKey = '';
 
 async function detectDevice(): Promise<'webgpu' | 'wasm'> {
+  // Android WebView WebGPU/Vulkan drivers frequently SIGSEGV/force-close on ONNX shaders; use safe WASM instead
+  const ua = typeof self.navigator?.userAgent === 'string' ? self.navigator.userAgent : '';
+  if (/Android/i.test(ua)) {
+    return 'wasm';
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const nav = self.navigator as any;
@@ -264,6 +272,17 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     };
 
     if (!cachedPipeline || cachedModelKey !== modelKey) {
+      // Dispose previous model before allocating a new one so two models never sit in RAM together
+      if (cachedPipeline && typeof cachedPipeline.dispose === 'function') {
+        try {
+          await cachedPipeline.dispose();
+        } catch {
+          // Ignore dispose errors
+        }
+        cachedPipeline = null;
+        cachedModelKey = '';
+      }
+
       try {
         cachedPipeline = await loadModel(device);
       } catch (firstErr) {

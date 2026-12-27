@@ -107,21 +107,6 @@ export function App() {
       const url = URL.createObjectURL(file);
       setNewVideoUrl(url, file.name, file);
       setWords([]);
-      // Silently pre-warm the Whisper worker while the user reviews their clip
-      if (!workerRef.current) {
-        try {
-          workerRef.current = new Worker(
-            new URL('./workers/whisperWorker.ts', import.meta.url),
-            { type: 'module' }
-          );
-          workerRef.current.postMessage({
-            type: 'preload',
-            modelId: 'onnx-community/whisper-tiny.en',
-          });
-        } catch {
-          // Ignore preload failures; user can still trigger transcribe normally
-        }
-      }
     },
     [setNewVideoUrl]
   );
@@ -146,6 +131,12 @@ export function App() {
   const handleStartWhisper = useCallback(
     async (modelId: string, language: string) => {
       if (!videoFile) return;
+
+      // Pause video playback during transcription to free decoder RAM & CPU on Android
+      if (videoElRef.current && !videoElRef.current.paused) {
+        videoElRef.current.pause();
+        setIsPlaying(false);
+      }
 
       try {
         setTranscriptionProgress({
