@@ -20,6 +20,8 @@ export type CaptionTemplateId =
   | 'groovy-bubble'
   | 'tribal-wave'
   | 'playful-hand'
+  | 'great-vibes-gold'
+  | 'playwrite-guides-gold'
   | 'custom';
 
 export type CaptionAnimation =

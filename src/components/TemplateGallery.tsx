@@ -44,9 +44,12 @@ export const TemplateGallery: React.FC<TemplateGalleryProps> = ({
                     fontSize:
                       s.templateId === 'mrbeast' ||
                       s.templateId === 'handwritten' ||
-                      s.templateId === 'cursive-elegance'
+                      s.templateId === 'cursive-elegance' ||
+                      s.templateId === 'great-vibes-gold'
                         ? '18px'
-                        : '15px',
+                        : s.templateId === 'playwrite-guides-gold'
+                          ? '13px'
+                          : '15px',
                     letterSpacing: `${s.letterSpacing * 0.4}px`,
                     backgroundColor:
                       s.boxOpacity > 0 ? `rgba(0,0,0,${Math.min(0.85, s.boxOpacity)})` : 'transparent',
