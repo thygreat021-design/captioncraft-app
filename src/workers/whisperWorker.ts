@@ -195,15 +195,15 @@ function buildNaturalWindows(audio: Float32Array): Array<{ startSec: number; end
   while (cursorSec < totalSec - 0.1) {
     const remaining = totalSec - cursorSec;
     const isFirst = windows.length === 0;
-    const maxSingle = isFirst ? 8 : 15;
+    const maxSingle = isFirst ? 6 : 11;
     if (remaining <= maxSingle) {
       windows.push({ startSec: cursorSec, endSec: totalSec });
       break;
     }
 
-    // First window is shorter (4-7s) so initial captions appear much faster on screen
-    const searchMin = isFirst ? 4 : 8;
-    const searchMax = isFirst ? 7 : 14;
+    // First window is short (3.5-5.5s) for rapid first captions; next windows are 6-10s
+    const searchMin = isFirst ? 3.5 : 6;
+    const searchMax = isFirst ? 5.5 : 10;
     const minFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + searchMin) * sr) / frameSize));
     const maxFrame = Math.min(totalFrames - 1, Math.floor(((cursorSec + searchMax) * sr) / frameSize));
 
@@ -242,7 +242,8 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       targetDevice: 'webgpu' | 'wasm',
       overrideDtype?: 'q4' | 'q8' | 'fp32'
     ) => {
-      const dtype = overrideDtype ?? (targetDevice === 'webgpu' ? 'q4' : 'q8');
+      // q8 is actually ~39MB total for whisper-tiny.en (vs ~91MB for q4!) -> faster & lower RAM
+      const dtype = overrideDtype ?? 'q8';
       self.postMessage({
         type: 'status',
         status: 'loading-model',
@@ -342,6 +343,10 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const options: Record<string, any> = {
       return_timestamps: true,
+      do_sample: false,
+      num_beams: 1,
+      no_repeat_ngram_size: 3,
+      max_new_tokens: 128,
     };
 
     if (!isEnglishOnly && language && language !== 'auto') {
@@ -385,7 +390,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
 
       try {
-        const result = await cachedPipeline(trimmed, options);
+        const winOptions = {
+          ...options,
+          max_new_tokens: w === 0 ? 80 : 128,
+        };
+        const result = await cachedPipeline(trimmed, winOptions);
         const baseOffset = winStartSec + trimOffset;
         const chunks: RawChunk[] = Array.isArray(result?.chunks) ? result.chunks : [];
 

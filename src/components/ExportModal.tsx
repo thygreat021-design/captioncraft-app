@@ -3,6 +3,7 @@ import { CheckCircle2, Download, FileCode2, FileText, Film, Loader2, X } from 'l
 import { AspectRatio, CaptionSegment, CaptionStyle, VideoFitMode } from '../types/captions';
 import { exportAss, exportSrt, exportVtt } from '../utils/captionParser';
 import { getTargetDimensions } from '../utils/captionRenderer';
+import { saveBlobWithPicker } from '../utils/fileSaver';
 import {
   exportBurnedInVideo,
   ExportFormatPreference,
@@ -20,14 +21,13 @@ interface ExportModalProps {
   fitMode: VideoFitMode;
 }
 
-function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
+async function downloadTextFile(
+  filename: string,
+  content: string,
+  mime = 'text/plain;charset=utf-8'
+) {
   const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveBlobWithPicker(blob, filename, mime);
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -75,18 +75,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         abortSignal: controller.signal,
       });
 
-      const url = URL.createObjectURL(result.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${baseName}-captioned.${result.extension}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setDoneMessage(`Saved ${baseName}-captioned.${result.extension}`);
+      const filename = `${baseName}-captioned.${result.extension}`;
+      const saved = await saveBlobWithPicker(
+        result.blob,
+        filename,
+        result.mimeType,
+        (msg) => setProgress({ progress: 100, statusText: msg })
+      );
+      if (saved.status === 'saved') {
+        setDoneMessage(saved.message);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed.');
     } finally {
       setIsExporting(false);
       abortRef.current = null;
+    }
+  };
+
+  const handleSubtitleExport = async (filename: string, content: string) => {
+    setError(null);
+    setDoneMessage(null);
+    try {
+      const saved = await downloadTextFile(filename, content);
+      if (saved.status === 'saved') {
+        setDoneMessage(saved.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save subtitle file.');
     }
   };
 
@@ -237,7 +253,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  downloadTextFile(`${baseName}.srt`, exportSrt(segments, style.uppercase))
+                  handleSubtitleExport(`${baseName}.srt`, exportSrt(segments, style.uppercase))
                 }
                 className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-medium flex flex-col items-center gap-1 transition"
               >
@@ -248,7 +264,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={() =>
-                  downloadTextFile(`${baseName}.vtt`, exportVtt(segments, style.uppercase))
+                  handleSubtitleExport(`${baseName}.vtt`, exportVtt(segments, style.uppercase))
                 }
                 className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-medium flex flex-col items-center gap-1 transition"
               >
@@ -260,7 +276,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 type="button"
                 onClick={() => {
                   const dims = getTargetDimensions(aspectRatio, 1080, 1920, 1080);
-                  downloadTextFile(
+                  handleSubtitleExport(
                     `${baseName}.ass`,
                     exportAss(segments, style, dims.width, dims.height)
                   );
