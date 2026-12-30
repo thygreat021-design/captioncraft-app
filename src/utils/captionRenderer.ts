@@ -61,12 +61,21 @@ export function drawVideoFrame(
   video: HTMLVideoElement,
   canvasWidth: number,
   canvasHeight: number,
-  fitMode: VideoFitMode
+  fitMode: VideoFitMode,
+  preservePreviousOnNotReady = false
 ) {
+  const ready = video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
+  if (!ready) {
+    // During export, NEVER wipe the previous valid frame to black if the decoder is mid-seek
+    if (!preservePreviousOnNotReady) {
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+    }
+    return;
+  }
+
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-  if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
 
   const vw = video.videoWidth;
   const vh = video.videoHeight;

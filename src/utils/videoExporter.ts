@@ -19,28 +19,32 @@ async function decodeAndNormalizeAudio(
   videoUrl: string,
   targetSampleRate = 48000
 ): Promise<AudioBuffer | null> {
+  let arrayBuffer: ArrayBuffer | null = null;
+  let audioCtx: AudioContext | null = null;
   try {
     const res = await fetch(videoUrl);
-    const arrayBuffer = await res.arrayBuffer();
-    const audioCtx = new AudioContext();
-    try {
-      const decoded = await audioCtx.decodeAudioData(arrayBuffer);
-      if (decoded.sampleRate === targetSampleRate && decoded.numberOfChannels <= 2) {
-        return decoded;
-      }
-      const channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
-      const totalSamples = Math.max(1, Math.ceil(decoded.duration * targetSampleRate));
-      const offline = new OfflineAudioContext(channels, totalSamples, targetSampleRate);
-      const src = offline.createBufferSource();
-      src.buffer = decoded;
-      src.connect(offline.destination);
-      src.start(0);
-      return await offline.startRendering();
-    } finally {
-      await audioCtx.close().catch(() => {});
+    arrayBuffer = await res.arrayBuffer();
+    audioCtx = new AudioContext();
+    const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+    arrayBuffer = null;
+    if (decoded.sampleRate === targetSampleRate && decoded.numberOfChannels <= 2) {
+      return decoded;
     }
+    const channels = Math.min(2, Math.max(1, decoded.numberOfChannels));
+    const totalSamples = Math.max(1, Math.ceil(decoded.duration * targetSampleRate));
+    const offline = new OfflineAudioContext(channels, totalSamples, targetSampleRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    return await offline.startRendering();
   } catch {
     return null;
+  } finally {
+    arrayBuffer = null;
+    if (audioCtx) {
+      await audioCtx.close().catch(() => {});
+    }
   }
 }
 
@@ -91,23 +95,67 @@ async function isAacSupported(sampleRate: number, numberOfChannels: number): Pro
   }
 }
 
-function seekVideoTo(video: HTMLVideoElement, time: number): Promise<void> {
-  if (Math.abs(video.currentTime - time) < 0.008) {
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve) => {
+function waitForDecodedFrame(video: HTMLVideoElement, timeoutMs = 2500): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
     let settled = false;
-    const finish = () => {
+    const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
-      video.removeEventListener('seeked', finish);
+      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('loadeddata', onReady);
+      video.removeEventListener('canplay', onReady);
       window.clearTimeout(timer);
-      resolve();
+      resolve(ok);
     };
-    const timer = window.setTimeout(finish, 300);
-    video.addEventListener('seeked', finish, { once: true });
-    video.currentTime = time;
+
+    const onReady = () => {
+      if (!video.seeking && video.readyState >= 2) {
+        finish(true);
+      }
+    };
+
+    const onSeeked = () => {
+      if (video.readyState >= 2) {
+        // Wait for the compositor frame callback on Android WebView so the texture is actually ready
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const vAny = video as any;
+        if (typeof vAny.requestVideoFrameCallback === 'function') {
+          let rvfcDone = false;
+          const rvfcFallback = window.setTimeout(() => {
+            if (!rvfcDone) {
+              rvfcDone = true;
+              finish(video.readyState >= 2);
+            }
+          }, 120);
+          vAny.requestVideoFrameCallback(() => {
+            if (!rvfcDone) {
+              rvfcDone = true;
+              window.clearTimeout(rvfcFallback);
+              finish(video.readyState >= 2);
+            }
+          });
+        } else {
+          finish(true);
+        }
+      } else {
+        // Decoder fired seeked before HAVE_CURRENT_DATA; wait for loadeddata/canplay
+        video.addEventListener('loadeddata', onReady);
+        video.addEventListener('canplay', onReady);
+      }
+    };
+
+    const timer = window.setTimeout(() => finish(video.readyState >= 2), timeoutMs);
+    video.addEventListener('seeked', onSeeked, { once: true });
   });
+}
+
+async function seekVideoTo(video: HTMLVideoElement, time: number): Promise<boolean> {
+  if (Math.abs(video.currentTime - time) < 0.008 && !video.seeking && video.readyState >= 2) {
+    return true;
+  }
+  const waitPromise = waitForDecodedFrame(video, 2500);
+  video.currentTime = time;
+  return waitPromise;
 }
 
 /**
@@ -142,9 +190,10 @@ async function exportWithWebCodecsMp4(params: {
 
   onProgress({ progress: 2, statusText: 'Analyzing video & audio...' });
 
+  // Keep hidden container inside viewport bounds (NOT -9999px) so Android WebView composites video frames
   const hostContainer = document.createElement('div');
   hostContainer.style.cssText =
-    'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
+    'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
   document.body.appendChild(hostContainer);
 
   const video = document.createElement('video');
@@ -189,9 +238,9 @@ async function exportWithWebCodecsMp4(params: {
       video.videoHeight,
       resolutionScale
     );
-    // H.264 requires even width and height
-    const width = Math.max(2, Math.floor(rawDims.width / 2) * 2);
-    const height = Math.max(2, Math.floor(rawDims.height / 2) * 2);
+    // Round to multiples of 16 for clean H.264 macroblock alignment on Android hardware encoders
+    const width = Math.max(16, Math.floor(rawDims.width / 16) * 16);
+    const height = Math.max(16, Math.floor(rawDims.height / 16) * 16);
     const bitrate = resolutionScale === 1080 ? 5_500_000 : 3_000_000;
 
     const avcCodec = await pickSupportedAvcCodec(width, height, bitrate);
@@ -286,7 +335,7 @@ async function exportWithWebCodecsMp4(params: {
     const fps = 30;
     const totalFrames = Math.max(1, Math.ceil(duration * fps));
 
-    // Encode all video frames deterministically
+    // Encode all video frames deterministically (never overwrite with black frame if decoder is busy)
     for (let i = 0; i < totalFrames; i++) {
       if (abortSignal?.aborted) {
         throw new Error('Export cancelled.');
@@ -296,11 +345,11 @@ async function exportWithWebCodecsMp4(params: {
       const t = Math.min(Math.max(0, duration - 0.005), i / fps);
       await seekVideoTo(video, t);
 
-      drawVideoFrame(ctx, video, width, height, fitMode);
+      drawVideoFrame(ctx, video, width, height, fitMode, i > 0);
       drawCaptionOverlay(ctx, segments, style, t, width, height);
 
-      while (videoEncoder.encodeQueueSize > 8) {
-        await new Promise((r) => setTimeout(r, 10));
+      while (videoEncoder.encodeQueueSize > 6) {
+        await new Promise((r) => setTimeout(r, 12));
       }
 
       const timestampUs = Math.round((i / fps) * 1_000_000);
@@ -308,7 +357,8 @@ async function exportWithWebCodecsMp4(params: {
         timestamp: timestampUs,
         duration: Math.round(1_000_000 / fps),
       });
-      videoEncoder.encode(frame, { keyFrame: i % 60 === 0 });
+      // 1-second GOP keyframes (every 30 frames) for smooth playback & seeking on Android/social apps
+      videoEncoder.encode(frame, { keyFrame: i % 30 === 0 });
       frame.close();
 
       if (i % 4 === 0 || i === totalFrames - 1) {
@@ -434,9 +484,10 @@ async function exportWithMediaRecorder(params: {
     abortSignal,
   } = params;
 
+  // Keep hidden container inside viewport bounds (NOT -9999px) so Android WebView composites video frames
   const hostContainer = document.createElement('div');
   hostContainer.style.cssText =
-    'position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
+    'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;overflow:hidden;z-index:-1;';
   document.body.appendChild(hostContainer);
 
   const video = document.createElement('video');
@@ -588,7 +639,7 @@ async function exportWithMediaRecorder(params: {
 
     const drawStep = () => {
       if (finished || stopping) return;
-      drawVideoFrame(ctx, video, width, height, fitMode);
+      drawVideoFrame(ctx, video, width, height, fitMode, true);
       drawCaptionOverlay(ctx, segments, style, video.currentTime, width, height);
 
       const pct = Math.min(99, Math.round((video.currentTime / duration) * 100));
